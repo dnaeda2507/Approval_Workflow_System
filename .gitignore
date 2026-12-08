@@ -1,3 +1,32 @@
+# ---- build output ----
 target/
-.vscode/
+out/
 *.class
+
+# ---- IDE / OS ----
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# ---- internal team documents (kept locally, not part of the repository) ----
+# per-member task files, change notes and screenshots
+docs/tasks/
+docs/DEGISIKLIKLER*.md
+docs/screenshots/
+
+# generated UML renders (regenerate from the .puml sources, see docs/uml/README.md)
+docs/uml/*.png
+docs/uml/*.svg
+docs/uml/*.pdf
+
+# LaTeX build files of the design document (the .tex sources and figures/ are kept)
+docs/report/*.aux
+docs/report/*.log
+docs/report/*.out
+docs/report/*.toc
+docs/report/*.lol
+docs/report/*.fls
+docs/report/*.fdb_latexmk
+docs/report/*.synctex.gz
