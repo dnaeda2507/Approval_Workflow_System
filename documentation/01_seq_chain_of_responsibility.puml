@@ -1,0 +1,94 @@
+@startuml 01_seq_chain_of_responsibility
+' Chain of Responsibility - routing a 5,000 TL expense request (v4: real users approve)
+skinparam shadowing false
+skinparam sequenceMessageAlign center
+autonumber
+title Chain of Responsibility - Routing a 5,000 TL Expense Request (user approval)
+
+actor "Barış\n(DEPARTMENT_MANAGER)" as U1
+actor "Alp Bora\n(FINANCE_MANAGER)" as U2
+participant ":WorkflowService" as WS
+participant "req:ExpenseRequest" as R
+participant ":SubmittedState /\n:InReviewState" as S
+participant "dm:DepartmentManager\n(limit 1,000)" as DM
+participant "fm:FinanceManager\n(limit 10,000)" as FM
+participant "gm:GeneralManager\n(no limit)" as GM
+
+note over R : after process(): currentApprover = dm,\nBarış was already notified (SUBMITTED).\nIf the requester were a department manager,\nthe dm level would have been removed (withoutRole).
+
+== Department manager approves ==
+U1 -> WS : approve(req.id, baris)
+WS -> R : approve(baris)
+R -> S : approve(req, baris)
+S -> DM : handle(req, baris)
+activate DM
+DM -> DM : canHandle(baris)
+note right of DM : role DEPARTMENT_MANAGER -> true
+DM -> DM : canFinalize(req)
+note right of DM : 5,000 > 1,000 -> false
+DM --> S : return fm (next)
+deactivate DM
+S -> R : addRecord(FORWARDED by Barış)
+S -> R : setCurrentApprover(fm)
+S -> R : setState(InReview, FORWARDED)
+note over R : request now waits for the finance manager
+
+== Finance manager approves ==
+U2 -> WS : approve(req.id, alpBora)
+WS -> R : approve(alpBora)
+R -> S : approve(req, alpBora)
+S -> FM : handle(req, alpBora)
+activate FM
+FM -> FM : canHandle(alpBora)
+FM -> FM : canFinalize(req)
+note right of FM : 5,000 <= 10,000 -> true
+FM --> S : return null (chain ends here)
+deactivate FM
+S -> R : addRecord(APPROVED by Alp Bora)
+S -> R : setCurrentApprover(null)
+S -> R : setState(Approved, APPROVED)
+note over GM : GeneralManager is never asked
+
+== Wrong user ==
+U2 -> WS : approve(other.id, alpBora)
+note right of WS : 'other' is waiting for DEPARTMENT_MANAGER
+WS -> R : approve(alpBora)
+R -> S : approve(other, alpBora)
+S -> DM : handle(other, alpBora)
+DM --> S : throw IllegalStateException\n("Only DEPARTMENT_MANAGER can decide on ...")
+note over R : nothing changed: still SUBMITTED, still waiting for dm
+
+== Delegation: Barış is away, Alper Bilge is his substitute ==
+U1 -> WS : startDelegation(baris, alper, from, until)
+note right of WS
+  from > today: only planned, Barış still approves;
+  on its first day updateDelegations() makes Barış away
+  and lets Alper act for DEPARTMENT_MANAGER
+  (from = today: at once)
+end note
+actor "Alper Bilge\n(GENERAL_MANAGER,\nacting for DEPARTMENT_MANAGER)" as U3
+U3 -> WS : approve(other.id, alper)
+WS -> R : approve(alper)
+R -> S : approve(other, alper)
+S -> DM : handle(other, alper)
+DM -> DM : canHandle(alper)
+note right of DM : alper.canActAs(DEPARTMENT_MANAGER) -> true\n(barış.canActAs(...) -> false while away)
+DM --> S : 800 <= 1,000 -> return null
+S -> R : setState(Approved, APPROVED)
+note over WS : the delegation also ends by itself after its last day\n(updateDelegations() at the start of every service call)
+
+== One person approves a request once: a substitute needed again later ==
+U3 -> WS : approve(big.id, alper)
+note right of WS : 'big' = 20,000 TL expense, waiting for DEPARTMENT_MANAGER
+WS -> R : approve(alper)
+R -> S : approve(big, alper)
+S -> DM : checkMayApprove(big, alper)
+DM -> DM : reasonCannotApprove(big, alper)
+note right of DM
+  alper acts as a substitute here and
+  levelsNeededAfter(big) = [fm, gm];
+  gm.canHandle(alper) -> he would approve twice
+end note
+DM --> S : throw IllegalStateException\n("Alper Bilge will approve ... later as GENERAL_MANAGER")
+note over R : big waits for Barış (or another substitute);\nit never gets stuck at the GENERAL_MANAGER level
+@enduml

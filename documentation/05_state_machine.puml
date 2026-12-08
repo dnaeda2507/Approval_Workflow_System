@@ -1,0 +1,39 @@
+@startuml 05_state_machine
+' Supporting diagram: allowed state transitions (v4)
+skinparam shadowing false
+title Request States and Allowed Transitions (user approval)
+
+[*] --> Draft
+Draft --> Submitted : submit()\n[approval chain attached]\n/ id assigned
+Draft --> Cancelled : cancel() [by requester]
+
+Submitted --> InReview : approve() [more levels needed]
+Submitted --> Approved : approve() [first level is enough]
+Submitted --> Rejected : reject() [reason required]
+Submitted --> Cancelled : cancel() [by requester]
+
+InReview --> InReview : approve() [more levels needed]
+InReview --> Approved : approve() [this level is enough]
+InReview --> Rejected : reject() [reason required]
+InReview --> Cancelled : cancel() [by requester]
+
+Approved --> [*]
+Rejected --> [*]
+Cancelled --> [*]
+
+note right of Approved
+  Terminal states (FinalState): any further
+  action throws IllegalStateException
+end note
+note left of InReview
+  approve() / reject() are only accepted from
+  a user who can act as the current approver's role
+  (owner, or substitute while the owner is away),
+  never from the requester; approve() also never from
+  someone who approved this request before
+end note
+note right of Rejected
+  leave: reserved days are given back
+  (also for Cancelled)
+end note
+@enduml
