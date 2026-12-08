@@ -1,0 +1,42 @@
+@startuml 06_seq_abstract_factory
+' Abstract Factory - creating a request and its processor from one family
+skinparam shadowing false
+autonumber
+title Abstract Factory - Creating a Sick Leave Request (and its Processor)
+
+actor "Anıl Yeşil\n(EMPLOYEE)" as User
+participant ":ConsoleMenu /\n:MainWindow" as UI
+participant ":AppContext" as CTX
+participant ":LeaveRequestFactory\n<<ConcreteFactory>>" as LF
+participant ":ExpenseRequestFactory\n<<ConcreteFactory>>" as EF
+participant ":WorkflowService" as WS
+participant "p:LeaveRequestProcessor\n<<ConcreteProduct B>>" as P
+participant "req:LeaveRequest\n<<ConcreteProduct A>>" as R
+
+== application start (AppContext.create) ==
+CTX -> LF : createProcessor(repository)
+LF --> CTX : new LeaveRequestProcessor(repository)
+CTX -> EF : createProcessor(repository)
+EF --> CTX : new ExpenseRequestProcessor()
+CTX -> CTX : same for TravelRequestFactory\n(the third family, added later)
+CTX -> WS : new WorkflowService(repository,\n{LEAVE: p, EXPENSE: ...}, observers)
+note right of CTX : every processor comes from the factory\nof its family, so a request can never get\nthe processor of another family.\nA new request type = one new factory\n+ its two products
+
+== user fills the form ==
+User -> UI : leave type SICK, dates, reason
+UI -> UI : form = RequestForm.leave(SICK, start, end, "flu")
+note right of UI : the user interface never writes\n"new LeaveRequest(...)"
+UI -> CTX : createRequest(anil, form)
+CTX -> CTX : factories.get(form.type())  // LEAVE
+CTX -> LF : createRequest(anil, form)
+LF -> LF : form.type() == LEAVE ?
+note right of LF : a form of another family ->\nIllegalArgumentException
+LF -> R ** : new LeaveRequest(anil, SICK, start, end, "flu")
+LF --> CTX : req
+CTX --> UI : req
+
+UI -> WS : submitRequest(req)
+WS -> WS : processors.get(req.getType())  // LEAVE
+WS -> P : process(req)
+note right of P : Template Method (see 04):\nvalidate -> enrich -> chain -> submit -> archive
+@enduml

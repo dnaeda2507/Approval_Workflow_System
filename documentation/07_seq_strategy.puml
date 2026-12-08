@@ -1,0 +1,44 @@
+@startuml 07_seq_strategy
+' Strategy - delivering notifications through the channel each user chose
+skinparam shadowing false
+autonumber
+title Strategy - Notification Channels (Anıl chose E-mail, Barış keeps In-app)
+
+actor "Anıl Yeşil" as A
+participant ":ConsoleMenu /\n:MainWindow" as UI
+participant ":NotificationDispatcher\n<<Context>>" as D
+participant ":EmailChannel\n<<ConcreteStrategy>>" as EM
+participant ":InAppChannel\n<<ConcreteStrategy>>" as IA
+participant ":NotificationCenter\n(inbox)" as IN
+participant ":EmployeeNotifier /\n:ApproverNotifier" as N
+
+== choosing a strategy at runtime ==
+A -> UI : "Notify me via: E-mail"
+UI -> D : setChannel(anil, emailChannel)
+
+== later: a request event (Observer) produces notifications ==
+N -> D : accept(Notification(to Anıl, "Good news! EX-7 was approved ..."))
+D -> IN : add(notification)
+D -> D : channelOf(anil)  // EmailChannel
+D -> EM : deliver(notification)
+EM --> D : "[e-mail -> anil.yesil@company.com]\nSubject: EX-7 APPROVED | Good news! ..."
+D -> UI : out.accept(Delivery(notification, "E-mail", text))
+alt Anıl is the logged-in user
+  UI -> UI : CLI prints the line /\nGUI shows a card in "My notifications"
+else someone else is logged in
+  UI -> UI : nothing is shown;\nit waits in Anıl's inbox until he logs in
+end
+
+N -> D : accept(Notification(to Barış, "EX-8 is waiting for your approval"))
+D -> IN : add(notification)
+D -> D : channelOf(baris)  // default: InAppChannel
+D -> IA : deliver(notification)
+IA --> D : "[in-app -> Barış Doruk Başaran] EX-8 is waiting ..."
+D -> UI : out.accept(Delivery(notification, "In-app", text))
+note right of UI : shown only if Barış is logged in
+
+note over D, IA
+  Adding a channel (e.g. Teams) = one new NotificationChannel class.
+  The notifiers, the dispatcher's code and the states do not change.
+end note
+@enduml

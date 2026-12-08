@@ -1,0 +1,56 @@
+@startuml 03_seq_observer
+' Observer - notifying stakeholders when a leave request is submitted (v4)
+skinparam shadowing false
+autonumber
+title Observer - Notifications When Anıl Submits a 1-Day Annual Leave Request
+
+participant ":WorkflowService" as WS
+participant ":LeaveRequestProcessor" as P
+participant "req:LeaveRequest\n<<Subject>>" as R
+participant ":DraftState" as DS
+participant ":LeaveBalanceUpdater" as LB
+participant ":EmployeeNotifier" as EN
+participant ":ApproverNotifier" as AN
+participant ":AuditLogger" as AL
+participant ":GuiNotifier\n(GUI only)" as GN
+
+== registration (WorkflowService.submitRequest) ==
+WS -> R : attach(leaveBalanceUpdater)
+WS -> R : attach(employeeNotifier)
+WS -> R : attach(approverNotifier)
+WS -> R : attach(auditLogger)
+WS -> R : attach(guiNotifier)
+WS -> P : process(req)
+
+== submit triggers the notification ==
+P -> R : setCurrentApprover(dm)
+note right of P : chain attached BEFORE submit()
+P -> R : submit()
+R -> DS : submit(req)
+DS -> R : setState(new SubmittedState(), event)
+note right of R
+  event = RequestEvent(
+    type = SUBMITTED, actor = Anıl,
+    message = "Waiting for DEPARTMENT_MANAGER")
+end note
+R -> R : notifyObservers(event)
+note right of R : called inside setState,\nso no state can forget it
+
+loop for each observer in observers
+  R -> LB : update(event)
+  LB -> LB : annual leave -> anil.deductLeaveDays(1)  // reserve
+  R -> EN : update(event)
+  EN -> EN : Notification(to Anıl, "Your request LV-2 was submitted")\n-> NotificationDispatcher (Strategy, see 07)
+  R -> AN : update(event)
+  AN -> AN : every user who canHandle(currentApprover):\nBarış (or his substitute if he is away),\nnever the requester -> NotificationDispatcher
+  R -> AL : update(event)
+  AL -> AL : entries.add(event)
+  R -> GN : update(event)
+  GN -> GN : MainWindow.onRequestEvent(event)\nrefresh tables
+end
+
+note over R, GN
+  Later, on REJECTED or CANCELLED, LeaveBalanceUpdater gives the day back;
+  on APPROVED, EmployeeNotifier tells Anıl "Good news!".
+end note
+@enduml

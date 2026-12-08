@@ -1,0 +1,49 @@
+@startuml 02_seq_state
+' State - lifecycle transitions of a request (v4)
+skinparam shadowing false
+autonumber
+title State - Request Lifecycle Transitions (user approval)
+
+participant ":ExpenseRequestProcessor" as P
+actor "Barış\n(DEPARTMENT_MANAGER)" as AY
+actor "Alp Bora\n(FINANCE_MANAGER)" as ME
+participant "req:ApprovalRequest\n<<Context>>" as R
+participant ":DraftState" as DS
+participant ":SubmittedState" as SS
+participant ":InReviewState" as IR
+participant ":ApprovedState\n(FinalState)" as AS
+participant "currentApprover\n(chain)" as C
+
+note over R : initial state = DraftState
+
+P -> R : setCurrentApprover(dm)
+P -> R : submit()
+R -> DS : submit(req)
+DS -> R : assignId()  // EX-1
+DS -> R : addRecord(SUBMITTED)
+DS -> R : setState(new SubmittedState(), SUBMITTED)
+
+AY -> R : approve(baris)
+R -> SS : approve(req, baris)
+SS -> C : checkMayApprove(req, baris)
+note right of SS : not the requester, right role,\nnot approved before
+SS -> C : handle(req, baris)
+C --> SS : next = FinanceManager
+SS -> R : addRecord(FORWARDED by Barış)
+SS -> R : setCurrentApprover(FinanceManager)
+SS -> R : setState(new InReviewState(), FORWARDED)
+
+ME -> R : approve(alpBora)
+R -> IR : approve(req, alpBora)
+IR -> C : handle(req, alpBora)
+C --> IR : null (this level is enough)
+IR -> R : addRecord(APPROVED by Alp Bora)
+IR -> R : setCurrentApprover(null)
+IR -> R : setState(new ApprovedState(), APPROVED)
+
+== invalid transition ==
+ME -> R : reject(alpBora, "changed my mind")
+R -> AS : reject(req, alpBora, ...)
+AS --> R : throw IllegalStateException\n("request is already APPROVED")
+R --> ME : error shown in CLI / GUI
+@enduml

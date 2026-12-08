@@ -1,0 +1,60 @@
+@startuml 04_seq_template_method
+' Template Method - standardized processing steps (v4: chain attached before submit)
+skinparam shadowing false
+autonumber
+title Template Method - Processing an Expense Request
+
+actor "Anıl\n(EMPLOYEE)" as User
+participant ":ConsoleMenu /\n:MainWindow" as UI
+participant ":WorkflowService" as WS
+participant "p:ExpenseRequestProcessor\n(extends RequestProcessor)" as P
+participant "req:ExpenseRequest" as R
+
+User -> UI : "New expense request"
+UI -> WS : submitRequest(req)
+WS -> WS : attach default observers to req
+WS -> P : process(req)
+activate P
+note right of P
+  process() is final and defined in
+  RequestProcessor; it fixes the order
+  of the steps below.
+end note
+
+P -> R : isDraft()
+note right of P : already submitted -> IllegalStateException
+
+P -> P : validate(req)
+note right of P : <<overridden>> finite amount > 0, receipt present\nelse IllegalArgumentException
+
+P -> P : enrich(req)
+note right of P : <<hook, overridden>> " travel " -> "TRAVEL",\nempty -> "GENERAL"
+
+P -> P : approvalChainFor(req)
+activate P
+P -> P : buildChain(req)
+note right of P : <<overridden>> new DepartmentManager ->\nFinanceManager -> GeneralManager
+P -> P : withoutRole(requester's role)
+note right of P : fixed step: nobody approves their own request.\nNobody left who can approve -> IllegalArgumentException
+deactivate P
+P -> R : setCurrentApprover(departmentManager)
+
+P -> R : submit()
+note right of R : assignId(), Draft -> Submitted (State)\nSUBMITTED event already knows\nthe first approver (Observer)
+
+P -> P : archive(req)
+note right of P : <<hook, default: nothing>>
+deactivate P
+
+WS -> WS : repository.save(req)
+WS --> UI : done
+UI --> User : "EX-1 submitted, waiting for DEPARTMENT_MANAGER"
+
+== validation fails ==
+User -> UI : expense without receipt
+UI -> WS : submitRequest(req2)
+WS -> P : process(req2)
+P -> P : validate(req2)
+P --> UI : IllegalArgumentException\n("A receipt is required ...")
+note right of WS : nothing after validate() runs:\nreq2 stays DRAFT, gets no id, is not saved
+@enduml

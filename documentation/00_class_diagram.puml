@@ -1,0 +1,451 @@
+@startuml 00_class_diagram
+' Approval Workflow System - Class Diagram v5 (6 patterns, CLI + GUI)
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam linetype polyline
+skinparam nodesep 28
+skinparam ranksep 55
+title Approval Workflow System - Class Diagram (v5.3: 6 patterns, 3 request types, CLI + GUI)
+
+legend top right
+  <back:#DCE8FC> State </back>  <back:#FDF0C4> Chain of Responsibility </back>  <back:#D7F0DD> Observer </back>  <back:#FAD9D5> Template Method </back>  <back:#FFE3C2> Abstract Factory </back>  <back:#F3D4F0> Strategy </back>  <back:#EBDDFA> Service / App </back>  <back:#E0F2F1> GUI </back>  <back:#F5F5F5> Model </back>
+endlegend
+
+' ================= MODEL =================
+enum RequestType #F5F5F5 {
+  LEAVE
+  EXPENSE
+  TRAVEL
+  + getIdPrefix() : String
+}
+enum Role #F5F5F5 {
+  EMPLOYEE
+  DEPARTMENT_MANAGER
+  HR_MANAGER
+  FINANCE_MANAGER
+  GENERAL_MANAGER
+}
+enum EventType #F5F5F5 {
+  SUBMITTED
+  FORWARDED
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+enum LeaveType #F5F5F5 {
+  ANNUAL
+  SICK
+  UNPAID
+  + usesBalance() : boolean
+  + maxDaysInPast() : int
+}
+
+class Employee #F5F5F5 {
+  - id : String
+  - name : String
+  - role : Role
+  - remainingLeaveDays : int
+  - away : boolean
+  - actingRoles : Set<Role>
+  + deductLeaveDays(days : int) : void
+  + restoreLeaveDays(days : int) : void
+  + setAway(away : boolean) : void
+  + actFor(r : Role) : void
+  + stopActingFor(r : Role) : void
+  + canActAs(r : Role) : boolean
+}
+
+abstract class ApprovalRequest #F5F5F5 {
+  - id : String  // set on submit
+  - requester : Employee
+  - createdAt : LocalDateTime
+  - state : RequestState
+  - currentApprover : Approver
+  - history : List<ApprovalRecord>
+  - observers : List<RequestObserver>
+  + assignId() : void
+  + submit() : void
+  + approve(by : Employee) : void
+  + reject(by : Employee, reason : String) : void
+  + cancel(by : Employee) : void
+  + setState(s : RequestState, e : RequestEvent) : void
+  + setCurrentApprover(a : Approver) : void
+  + getCurrentApprover() : Approver
+  + isDraft() : boolean
+  + isFinished() : boolean
+  + addRecord(r : ApprovalRecord) : void
+  + attach(o : RequestObserver) : void
+  + detach(o : RequestObserver) : void
+  + notifyObservers(e : RequestEvent) : void
+  + {abstract} getType() : RequestType
+  + {abstract} getApprovalValue() : double
+  + {abstract} getSummary() : String
+}
+class LeaveRequest #F5F5F5 {
+  - leaveType : LeaveType
+  - startDate : LocalDate
+  - endDate : LocalDate
+  - reason : String
+  + getDays() : int  // working days
+  + overlaps(o : LeaveRequest) : boolean
+}
+class ExpenseRequest #F5F5F5 {
+  - amount : double
+  - category : String
+  - hasReceipt : boolean
+  + setCategory(c : String) : void
+}
+class TravelRequest #F5F5F5 {
+  - destination : String
+  - startDate, endDate : LocalDate
+  - estimatedCost : double
+  - purpose : String
+  + setDestination(d : String) : void
+}
+class ApprovalRecord #F5F5F5 {
+  - approver : Employee
+  - decision : String
+  - comment : String
+  - timestamp : LocalDateTime
+}
+class RequestEvent #F5F5F5 {
+  - request : ApprovalRequest
+  - type : EventType
+  - actor : Employee
+  - message : String
+}
+
+' ================= STATE =================
+interface RequestState #DCE8FC {
+  + submit(r) : void
+  + approve(r, by : Employee) : void
+  + reject(r, by : Employee, reason : String) : void
+  + cancel(r, by : Employee) : void
+  + getName() : String
+}
+class DraftState #DCE8FC
+class SubmittedState #DCE8FC
+class InReviewState #DCE8FC
+abstract class FinalState #DCE8FC {
+  every action throws IllegalStateException
+}
+class ApprovedState #DCE8FC
+class RejectedState #DCE8FC
+class CancelledState #DCE8FC
+class StateRules <<package-private helper>> #DCE8FC {
+  ~ {static} approve(r, by) : void
+  ~ {static} reject(r, by, reason) : void
+  ~ {static} cancel(r, by) : void
+  - {static} rejectSelfDecision(r, by, action) : void
+}
+
+' ================= CHAIN =================
+abstract class Approver #FDF0C4 {
+  # limits : Map<RequestType, Double>
+  # next : Approver
+  + setNext(next : Approver) : Approver
+  + getNext() : Approver
+  + handle(r, by : Employee) : Approver
+  + canHandle(e : Employee) : boolean
+  + checkCanHandle(r, by : Employee) : void
+  + reasonCannotApprove(r, e : Employee) : String
+  + checkMayApprove(r, by : Employee) : void
+  - levelsNeededAfter(r) : List<Approver>
+  + withoutRole(role : Role) : Approver
+  + canReachApproval(r) : boolean
+  # canFinalize(r) : boolean
+  + {abstract} getRole() : Role
+}
+class DepartmentManager #FDF0C4
+class HRManager #FDF0C4 {
+  + HRManager(leaveLimit : double)
+}
+class FinanceManager #FDF0C4
+class GeneralManager #FDF0C4
+
+' ================= OBSERVER =================
+interface RequestObserver #D7F0DD {
+  + update(e : RequestEvent) : void
+}
+class EmployeeNotifier #D7F0DD {
+  - out : Consumer<Notification>
+}
+class ApproverNotifier #D7F0DD {
+  - employees : List<Employee>
+  - out : Consumer<Notification>
+}
+class AuditLogger #D7F0DD {
+  - entries : List<String>
+  + getEntries() : List<String>
+}
+class LeaveBalanceUpdater #D7F0DD
+class Notification <<record>> #D7F0DD {
+  to : Employee
+  event : RequestEvent
+  text : String
+}
+
+' ================= TEMPLATE METHOD =================
+abstract class RequestProcessor #FAD9D5 {
+  + process(r) : void {final}
+  - approvalChainFor(r) : Approver
+  # {abstract} validate(r) : void
+  # {abstract} buildChain(r) : Approver
+  # enrich(r) : void
+  # archive(r) : void
+}
+class LeaveRequestProcessor #FAD9D5 {
+  - repository : RequestRepository
+  # validate(r) : void
+  # buildChain(r) : Approver
+  - checkNoOverlap(leave) : void
+}
+class ExpenseRequestProcessor #FAD9D5 {
+  # validate(r) : void
+  # buildChain(r) : Approver
+  # enrich(r) : void
+}
+class TravelRequestProcessor #FAD9D5 {
+  - repository : RequestRepository
+  # validate(r) : void
+  # buildChain(r) : Approver
+  # enrich(r) : void
+}
+class DateConflicts <<package-private helper>> #FAD9D5 {
+  ~ {static} check(repo, requester, start, end, checkTrips) : void
+}
+
+' ================= ABSTRACT FACTORY =================
+interface RequestFactory #FFE3C2 {
+  + getType() : RequestType
+  + createRequest(requester : Employee, form : RequestForm) : ApprovalRequest
+  + createProcessor(repo : RequestRepository) : RequestProcessor
+}
+class LeaveRequestFactory #FFE3C2
+class ExpenseRequestFactory #FFE3C2
+class TravelRequestFactory #FFE3C2
+class RequestForm <<record>> #FFE3C2 {
+  type : RequestType
+  leaveType, startDate, endDate, reason
+  amount, category, hasReceipt, destination
+  + {static} leave(...) : RequestForm
+  + {static} expense(...) : RequestForm
+  + {static} travel(...) : RequestForm
+}
+
+' ================= STRATEGY =================
+interface NotificationChannel #F3D4F0 {
+  + getName() : String
+  + deliver(n : Notification) : String
+}
+class InAppChannel #F3D4F0
+class EmailChannel #F3D4F0
+class SmsChannel #F3D4F0
+class NotificationDispatcher #F3D4F0 {
+  - channelOfUser : Map<String, NotificationChannel>
+  + accept(n : Notification) : void
+  + channelOf(e : Employee) : NotificationChannel
+  + setChannel(e : Employee, c : NotificationChannel) : void
+}
+class NotificationCenter #F3D4F0 {
+  + add(n : Notification) : void
+  + inboxOf(e) : List<Notification>
+  + unreadCount(e) : int
+  + markAllRead(e) : void
+}
+class Delivery <<record>> #F3D4F0 {
+  notification : Notification
+  channel : String
+  text : String
+}
+
+' ================= SERVICE / APP =================
+class WorkflowService #EBDDFA {
+  - delegations : Map<String, Delegation>
+  - today : Supplier<LocalDate>
+  + submitRequest(r) : void
+  + approve(id, by) : void
+  + reject(id, by, reason) : void
+  + cancelRequest(id, by) : void
+  + listPendingFor(e) / listRequestsOf(e) / listAll()
+  + findRequest(id) : ApprovalRequest
+  + startDelegation(absent, substitute, from, until : LocalDate) : void
+  + endDelegation(absent) : void  // back, or cancel a planned one
+  + updateDelegations() : void  // start planned, end expired
+  + delegationOf(absent) : Delegation
+  + plannedSubstitutionsOf(e) / listDelegations()
+  + today() : LocalDate
+  + setToday(today : Supplier<LocalDate>) : void
+}
+class Delegation <<record>> #EBDDFA {
+  absent : Employee
+  substitute : Employee
+  from : LocalDate  // first day; later than today = planned
+  until : LocalDate  // last day; null = no end date
+  + hasStartedOn(day) : boolean
+  + isExpiredOn(day) : boolean
+  + overlaps(from, until) : boolean
+  + period() : String
+}
+class RequestRepository #EBDDFA {
+  + save(r) : void
+  + findById(id) : ApprovalRequest
+  + findAll() : List<ApprovalRequest>
+}
+class AppContext #EBDDFA {
+  - factories : Map<RequestType, RequestFactory>
+  + {static} create(out : Consumer<Delivery>, uiObservers...) : AppContext
+  + createRequest(requester, form : RequestForm) : ApprovalRequest
+  + user(role : Role) : Employee
+}
+class SeedData #EBDDFA {
+  + {static} employees() : List<Employee>
+}
+class DemoScenario #EBDDFA {
+  + {static} run(ctx, log) : void
+}
+class Main #EBDDFA
+class ConsoleMenu #EBDDFA {
+  - currentUser : Employee
+  + run() / runDemo()
+  - onDelivery(d : Delivery) : void  // only the logged-in user's
+  - showNewNotifications() / showNotifications()
+  - chooseChannel() / toggleDelegation()
+}
+class Ansi #EBDDFA
+
+' ================= GUI =================
+class MainWindow #E0F2F1 {
+  - submit(form : RequestForm) : void
+  - toggleDelegation() : void
+  - onDelivery(d : Delivery) : void
+  - refreshNotices() : void  // only the logged-in user's cards
+  - onRequestEvent(e : RequestEvent) : void
+}
+class GuiNotifier #D7F0DD
+class NewRequestPanel #E0F2F1
+class RequestDetailPanel #E0F2F1
+class RequestTableModel #E0F2F1
+
+' ---------- model ----------
+ApprovalRequest <|-- LeaveRequest
+ApprovalRequest <|-- ExpenseRequest
+ApprovalRequest <|-- TravelRequest
+ApprovalRequest --> "1" Employee : requester
+ApprovalRequest *-- "0..*" ApprovalRecord
+ApprovalRequest ..> RequestEvent : creates
+LeaveRequest --> LeaveType
+Employee --> Role
+
+' ---------- state ----------
+ApprovalRequest o--> "1" RequestState : state
+RequestState <|.. DraftState
+RequestState <|.. SubmittedState
+RequestState <|.. InReviewState
+RequestState <|.. FinalState
+FinalState <|-- ApprovedState
+FinalState <|-- RejectedState
+FinalState <|-- CancelledState
+SubmittedState ..> StateRules
+InReviewState ..> StateRules
+DraftState ..> StateRules
+StateRules ..> Approver : handle()
+
+' ---------- chain ----------
+ApprovalRequest --> "0..1" Approver : currentApprover
+Approver --> "0..1" Approver : next
+Approver <|-- DepartmentManager
+Approver <|-- HRManager
+Approver <|-- FinanceManager
+Approver <|-- GeneralManager
+Approver ..> Employee : canActAs()
+
+' ---------- observer ----------
+ApprovalRequest o--> "0..*" RequestObserver : observers
+RequestObserver <|.. EmployeeNotifier
+RequestObserver <|.. ApproverNotifier
+RequestObserver <|.. AuditLogger
+RequestObserver <|.. LeaveBalanceUpdater
+RequestObserver <|.. GuiNotifier
+EmployeeNotifier ..> Notification
+ApproverNotifier ..> Notification
+
+' ---------- template method ----------
+RequestProcessor <|-- LeaveRequestProcessor
+RequestProcessor <|-- ExpenseRequestProcessor
+RequestProcessor <|-- TravelRequestProcessor
+RequestProcessor ..> Approver : builds chain
+LeaveRequestProcessor --> RequestRepository
+TravelRequestProcessor --> RequestRepository
+LeaveRequestProcessor ..> DateConflicts : leave / trip overlap
+TravelRequestProcessor ..> DateConflicts : leave overlap
+
+' ---------- abstract factory ----------
+RequestFactory <|.. LeaveRequestFactory
+RequestFactory <|.. ExpenseRequestFactory
+RequestFactory <|.. TravelRequestFactory
+TravelRequestFactory ..> TravelRequest : creates
+TravelRequestFactory ..> TravelRequestProcessor : creates
+LeaveRequestFactory ..> LeaveRequest : creates
+LeaveRequestFactory ..> LeaveRequestProcessor : creates
+ExpenseRequestFactory ..> ExpenseRequest : creates
+ExpenseRequestFactory ..> ExpenseRequestProcessor : creates
+RequestFactory ..> RequestForm
+
+' ---------- strategy ----------
+NotificationChannel <|.. InAppChannel
+NotificationChannel <|.. EmailChannel
+NotificationChannel <|.. SmsChannel
+NotificationDispatcher o--> "3" NotificationChannel
+NotificationDispatcher --> NotificationCenter : inbox
+NotificationDispatcher ..> Delivery
+EmployeeNotifier --> NotificationDispatcher : out
+ApproverNotifier --> NotificationDispatcher : out
+
+' ---------- service / app ----------
+WorkflowService --> RequestRepository
+WorkflowService --> "1..*" RequestProcessor
+WorkflowService ..> RequestObserver : attaches
+AppContext --> WorkflowService
+AppContext --> "3" RequestFactory
+WorkflowService *-- "0..*" Delegation
+AppContext --> NotificationDispatcher
+AppContext ..> SeedData
+Main ..> ConsoleMenu
+Main ..> MainWindow
+ConsoleMenu --> AppContext
+ConsoleMenu ..> Ansi
+MainWindow --> AppContext
+ConsoleMenu ..> DemoScenario
+MainWindow ..> DemoScenario
+MainWindow *-- NewRequestPanel
+MainWindow *-- RequestDetailPanel
+MainWindow *-- "3" RequestTableModel
+GuiNotifier ..> MainWindow
+
+note bottom of Approver
+  Expense: DepartmentManager(1,000) -> FinanceManager(10,000) -> GeneralManager
+  Travel:  DepartmentManager(5,000) -> FinanceManager(20,000) -> GeneralManager
+  Annual / unpaid leave: DepartmentManager(2 d) -> HRManager(7 d) -> GeneralManager
+  Sick leave: DepartmentManager(2 d) -> HRManager(no limit) -> GeneralManager
+  handle(r, by): checkCanHandle (role or substitute, not away);
+    canFinalize -> null (approved), else next
+  reasonCannotApprove: own request / wrong role / already approved /
+    substitute needed again later -> one person approves a request once
+end note
+
+note bottom of RequestProcessor
+  process(r) {  // template method, final
+    if (!r.isDraft()) throw
+    validate(r); enrich(r);
+    r.setCurrentApprover(buildChain(r).withoutRole(requester's role));
+    r.submit();  // id assigned, SUBMITTED knows the 1st approver
+    archive(r);
+  }
+end note
+
+note bottom of NotificationDispatcher
+  Strategy context: inbox.add(n);
+  channelOf(n.to).deliver(n) -> Delivery
+end note
+@enduml
